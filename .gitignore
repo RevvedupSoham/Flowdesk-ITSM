@@ -9,3 +9,5 @@ node_modules/
 accounts*.json
 *.pem
 *.key
+!.env.example
+public/app.js

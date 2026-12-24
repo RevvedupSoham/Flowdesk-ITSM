@@ -1,75 +1,142 @@
-import {createServer} from 'node:http'
-import {randomBytes,scrypt,timingSafeEqual} from 'node:crypto'
-import {promisify} from 'node:util'
-import {readFileSync,existsSync} from 'node:fs'
-import {fileURLToPath} from 'node:url'
-import {connect} from './db.mjs'
-import {addAccount} from './accounts.mjs'
-import {GET,POST} from './app/api.ts'
-
-process.chdir(fileURLToPath(new URL('.',import.meta.url)))
-const production=process.env.NODE_ENV==='production'
-const port=Number(process.env.PORT||3000)
-const host=production?'0.0.0.0':'127.0.0.1'
-if(!production&&!existsSync('data/accounts.json')) await addAccount()
-if(production&&(!process.env.FLOWDESK_USERS||!process.env.DATA_DIR))throw Error('Set FLOWDESK_USERS and DATA_DIR before deploying.')
-const users=JSON.parse(production?process.env.FLOWDESK_USERS:readFileSync('data/accounts.json','utf8'))
-if(!Array.isArray(users)||!users.length||users.some(u=>!u.email||!u.name||!u.salt||!/^[0-9a-f]{128}$/.test(u.hash)))throw Error('Invalid account configuration')
-const db=connect(process.env.DATA_DIR||'data')
-const sessions=new Map(),attempts=new Map()
-const cookie=production?'__Host-flowdesk':'flowdesk'
-const attributes='; Path=/; HttpOnly; SameSite=Lax'+(production?'; Secure':'')
-const page=body=>'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Flowdesk | Service Operations</title><link rel="stylesheet" href="/app.css"></head><body>'+body+'</body></html>'
-const login=message=>page(`<article style="max-width:410px;margin:12vh auto;padding:32px"><h1>Flowdesk</h1><p>Sign in to Service Operations</p><form method="post" action="/login"><label>Email<input required type="email" name="email" autocomplete="username"></label><label>Password<input required type="password" name="password" autocomplete="current-password"></label><p class="error" role="alert">${message}</p><button class="primary">Sign in</button></form></article>`)
-const assets={'/app.css':['text/css',readFileSync('app/globals.css')],'/app.js':['text/javascript',readFileSync('public/app.js')]}
-setInterval(()=>{for(const map of [sessions,attempts])for(const [k,v] of map)if(v.until<Date.now())map.delete(k)},60000).unref()
-createServer(async(req,res)=>{
- const path=req.url
- const send=(code,body='',type='text/plain')=>{res.writeHead(code,{'Content-Type':type+'; charset=utf-8'});res.end(body)}
- const redirect=()=>{res.setHeader('Location','/');send(303)}
- res.setHeader('Cache-Control','no-store')
- res.setHeader('X-Content-Type-Options','nosniff')
- res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
- try{
- if(!production&&!['127.0.0.1:'+port,'localhost:'+port].includes(req.headers.host))return send(403)
- if(path==='/health')return send(200,'ok')
- if(Object.hasOwn(assets,path))return send(200,assets[path][1],assets[path][0])
- const id=req.headers.cookie?.split(/; */).find(x=>x.startsWith(cookie+'='))?.slice(cookie.length+1)
- const session=sessions.get(id)
- const user=session&&session.until>Date.now()?session.user:null
- if(req.method==='GET'){
-  if(path==='/')return send(200,user?page('<div id="root"></div><script src="/app.js" defer></script>'):login(''),'text/html')
-  if(path!=='/api')return send(404)
- }else if(req.method==='POST'){
-  if(req.headers.origin!==(production?'https://':'http://')+req.headers.host)return send(403,'Invalid origin')
-  if(path==='/logout'){
-   sessions.delete(id)
-   res.setHeader('Set-Cookie',cookie+'=; Max-Age=0'+attributes)
-   return redirect()
+import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
+import { service, identity, Invalid, Conflict } from "./app/api.ts";
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+const {
+  SUPABASE_URL: url,
+  SUPABASE_PUBLISHABLE_KEY: key,
+  SUPABASE_SECRET_KEY: secret,
+} = process.env;
+if (
+  key?.includes("REPLACE") ||
+  secret?.includes("REPLACE") ||
+  !url?.startsWith("https://") ||
+  !key?.startsWith("sb_publishable_") ||
+  !secret?.startsWith("sb_secret_")
+)
+  throw Error(
+    "Configure the project URL, publishable and secret keys in .env. See docs/setup.md.",
+  );
+const allowed = (process.env.FLOWDESK_EMAILS || "")
+  .toLowerCase()
+  .split(",")
+  .map((x) => x.trim())
+  .filter(Boolean);
+const production = process.env.NODE_ENV === "production";
+const port = Number(process.env.PORT || 3000);
+const client = createClient(url, secret, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+  },
+});
+const listeners = new Set();
+const notify = () => {
+  for (const res of listeners) res.write("data: refresh\n\n");
+};
+client
+  .channel("desk-notifications")
+  .on(
+    "postgres_changes",
+    { event: "*", schema: "public", table: "flowdesk_tickets" },
+    notify,
+  )
+  .on(
+    "postgres_changes",
+    { event: "*", schema: "public", table: "flowdesk_settings" },
+    notify,
+  )
+  .subscribe((status) => {
+    if (status === "CHANNEL_ERROR")
+      console.warn("Realtime unavailable. Polling remains active.");
+  });
+const assets = new Map([
+  ["/", ["text/html", "public/index.html"]],
+  ["/app.css", ["text/css", "app/globals.css"]],
+  ["/app.js", ["text/javascript", "public/app.js"]],
+]);
+createServer(async (req, res) => {
+  const path = new URL(req.url, "http://localhost").pathname;
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; connect-src 'self' " +
+      new URL(url).origin +
+      "; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+  );
+  function send(code, data) {
+    res.writeHead(code, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(data));
   }
-  if(path!=='/login'&&path!=='/api')return send(404)
- }else return send(405)
- let body=''
- req.setEncoding('utf8')
- for await(const chunk of req){body+=chunk;if(body.length>1000000)return send(413)}
- if(path==='/login'){
-  const form=new URLSearchParams(body)
-  const account=users.find(u=>u.email===form.get('email')?.trim().toLowerCase())
-  const key=account?.email||'unknown'
-  let limit=attempts.get(key)
-  if(!limit||limit.until<Date.now()){limit={until:Date.now()+60000,n:0};attempts.set(key,limit)}
-  if(++limit.n>10)return send(429,login('Try again in one minute.'),'text/html')
-  const check=await promisify(scrypt)((form.get('password')||'').slice(0,256),account?.salt||users[0].salt,64)
-  if(!account||!timingSafeEqual(check,Buffer.from(account.hash,'hex')))return send(401,login('Check your email and password.'),'text/html')
-  attempts.delete(key)
-  sessions.delete(id)
-  const token=randomBytes(32).toString('hex')
-  sessions.set(token,{until:Date.now()+28800000,user:{name:account.name,email:account.email,db}})
-  res.setHeader('Set-Cookie',cookie+'='+token+'; Max-Age=28800'+attributes)
-  return redirect()
- }
- if(!user)return send(401,'{"error":"Sign in required"}','application/json')
- const response=req.method==='GET'?await GET(user):await POST(new Request('http://localhost/api',{method:'POST',headers:{'content-type':req.headers['content-type']||''},body}),user)
- send(response.status,await response.text(),'application/json')
- }catch(e){console.error(e.message);send(400,'{"error":"Unable to process request"}','application/json')}
-}).listen(port,host,()=>console.log(production?'Flowdesk listening on '+port:'Open http://127.0.0.1:'+port+' in your browser. Press Ctrl+C to stop.'))
+  try {
+    if (
+      !production &&
+      !["localhost:" + port, "127.0.0.1:" + port].includes(req.headers.host)
+    )
+      return send(403, {});
+    if (path === "/health") return send(200, { ok: true });
+    if (path === "/config") return send(200, { url, key });
+    if (assets.has(path)) {
+      const [type, file] = assets.get(path);
+      const body = readFileSync(file);
+      res.writeHead(200, { "Content-Type": type + "; charset=utf-8" });
+      return res.end(body);
+    }
+    if (!["/api", "/events"].includes(path)) return send(404, {});
+    const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    const user = await identity(client, token, allowed);
+    if (!user)
+      return send(401, {
+        error: "Verify your email and check workspace access.",
+      });
+    if (path === "/events") {
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "X-Accel-Buffering": "no",
+      });
+      res.write(": connected\n\n");
+      listeners.add(res);
+      const timeout = setTimeout(() => res.end(), 55000);
+      res.on("close", () => {
+        clearTimeout(timeout);
+        listeners.delete(res);
+      });
+      return;
+    }
+    let input;
+    if (req.method === "POST") {
+      if (req.headers["content-type"] !== "application/json")
+        return send(415, {});
+      let raw = "";
+      req.setEncoding("utf8");
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 1000000) return send(413, {});
+      }
+      try {
+        input = JSON.parse(raw);
+      } catch {
+        throw new Invalid("Invalid JSON");
+      }
+      if (!input || typeof input !== "object")
+        throw new Invalid("Invalid input");
+    } else if (req.method !== "GET") return send(405, {});
+    send(200, await service(client, user, allowed, input));
+  } catch (e) {
+    const known = e instanceof Invalid || e instanceof Conflict;
+    send(known ? (e instanceof Conflict ? 409 : 400) : 503, {
+      error: known
+        ? e.message
+        : "Supabase unavailable. Check the project configuration and migration.",
+    });
+  }
+}).listen(port, production ? "0.0.0.0" : "127.0.0.1", () =>
+  console.log(
+    production ? "Listening on " + port : "Open http://localhost:" + port,
+  ),
+);

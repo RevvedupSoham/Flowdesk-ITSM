@@ -1,65 +1,48 @@
 # Flowdesk ITSM
 
-A service desk for tracking IT incidents, access requests, recurring problems and planned changes. Built as an academic project to explore how support teams assign work, monitor deadlines and document fixes.
+An academic service desk project for incidents, service requests, problems and changes. A shared queue tracks each ticket from intake through resolution, reopening and closure.
 
-**React · TypeScript · Node.js 24 · SQLite**
+**React · TypeScript · Node.js · Supabase Auth · PostgreSQL · Realtime**
 
-## Try it locally
+## Run locally
 
-Install [Node.js 24 LTS](https://nodejs.org/en/download) and run the following commands. The browser bundle is included, so the first run needs no npm install.
+Install Node.js 24 LTS and use a Supabase project you control. The database and identity provider run in Supabase. The web app and API run together on Node.
 
-```sh
+```powershell
 git clone https://github.com/RevvedupSoham/Flowdesk-ITSM.git
-cd Flowdesk-ITSM
-node server.mjs
+Set-Location Flowdesk-ITSM
+npm.cmd ci
+Copy-Item .env.example .env
+notepad.exe .env
 ```
 
-Enter a display name and email in the terminal. Save the generated password when it appears. Open [Flowdesk on localhost](http://127.0.0.1:3000) and sign in. Windows users can also run **Start-Flowdesk.cmd**.
+1. In Supabase SQL Editor, run [schema.sql](schema.sql) once for a **new** project. Skip this if the two Flowdesk tables already exist.
+2. Fill in the project URL, publishable key and server secret in the local .env file. Keep the secret off GitHub. Follow the [configuration guide](docs/setup.md) to enable email confirmation and set the redirect URL.
+3. Run `npm.cmd start` and open [http://localhost:3000](http://localhost:3000).
+4. Select **Create account**, enter your email and choose a password. Confirm the email before using the desk. Use **Forgot password?** for recovery and **My profile → Change password** to update it.
 
-### Five-minute walkthrough
+Each verified account is identified by email. No display name, generated account password or local database is required. The queue starts empty. The previous offline version is available in Git history.
 
-1. Pick an unassigned ticket from the 36 sample records. Select **Assign to me** to begin work.
-2. Choose **On hold**, select a reason and record what you need from the caller. Check **Task SLAs** to see the deadline and elapsed time.
-3. Resume work, then select **Resolve** and enter the resolution code and notes.
-4. Reopen the ticket to simulate a recurring issue. Review **Activity** to see who changed each state and when.
+## How the workspace works
 
-## Ticket lifecycle
+- **Shared queue** — search, filter, sort, assign and export tickets. All admitted users have the same permissions.
+- **Record workspace** — inspect the SLA clock, add comments and see the timestamped history of each change.
+- **Resolution** — require a resolution code and notes, record caller confirmation or reopen with a reason.
+- **Live updates** — the server subscribes to database changes and notifies connected clients to refetch. A periodic refresh provides a fallback.
 
 ```mermaid
-stateDiagram-v2
-    [*] --> New
-    New --> Working : Start work
-    Working --> Held : Awaiting input
-    Held --> Working : Resume
-    Working --> Resolved : Record fix
-    Resolved --> Working : Reopen with reason
-    Resolved --> Closed : Confirm or expire
-    Working --> Cancelled : Record reason
-    Closed --> [*]
-    Cancelled --> [*]
+flowchart TD
+    UI[React workspace] -->|Email and password| Auth[Supabase Auth]
+    UI -->|Access token| API[Node API]
+    API -->|Verify user| Auth
+    API -->|Validated writes| DB[(Supabase Postgres)]
+    DB --> RT[Supabase Realtime]
+    RT --> API
+    API -->|Refresh notification| UI
 ```
-
-The diagram shows common paths. The SLA clock continues during holds. Reopening retains the original deadline and resolution history. Automatic closure is checked on server requests.
-
-## Engineering choices
-
-| Area | Implementation |
-| --- | --- |
-| Workspace | Search, sortable queues, filters, reports, CSV export and a knowledge panel |
-| Workflow | Shared TypeScript rules validate transitions and require resolution notes |
-| Concurrent edits | A version check prevents stale saves from overwriting newer updates |
-| Storage | SQLite keeps tickets and settings across restarts |
-| Accounts | Salted password hashes, session cookies and explicit logout |
-| Tests | Workflow rules and an HTTP integration test covering login, updates, restart and logout |
 
 ## Development
 
-```sh
-node --test tests/lifecycle.mjs tests/portable.mjs
-npm install
-npm run build
-```
+`npm test` builds the interface and runs lifecycle tests, mocked Supabase SDK tests and an HTTP access check. Run `npm run build` after editing the interface. The production Dockerfile builds from the lockfile.
 
-The last two commands rebuild the React interface after source changes. See [Setup, backups and Docker deployment](docs/setup.md) for account provisioning and hosting instructions.
-
-**Scope:** This is a single-instance academic demo. All signed-in users share full access. Sessions expire on restart. Use synthetic data for demonstrations and keep the local data directory private.
+**Access model** — by default any confirmed account in the configured Supabase project can read and modify all tickets and settings. Restrict membership before using real data. The optional FLOWDESK_EMAILS setting limits admission without introducing user roles. See [setup and deployment](docs/setup.md).

@@ -1,5 +1,25 @@
 {
- "name":"flowdesk-portable","private":true,"type":"module","engines":{"node":">=24.12.0"},
- "scripts":{"start":"node server.mjs","test":"node --test tests/*.mjs","build":"node build.mjs"},
- "devDependencies":{"react":"19.2.6","react-dom":"19.2.6","lucide-react":"1.31.0","esbuild":"0.28.0"}
+ "name": "flowdesk-itsm",
+ "private": true,
+ "type": "module",
+ "engines": {
+  "node": ">=24.12.0"
+ },
+ "scripts": {
+  "start": "node --env-file-if-exists=.env server.mjs",
+  "test": "node --test tests/*.mjs",
+  "build": "node build.mjs",
+  "prestart": "node build.mjs",
+  "pretest": "node build.mjs"
+ },
+ "devDependencies": {
+  "esbuild": "0.28.0",
+  "lucide-react": "1.31.0",
+  "prettier": "^3.10.3",
+  "react": "19.2.6",
+  "react-dom": "19.2.6"
+ },
+ "dependencies": {
+  "@supabase/supabase-js": "^2.121.0"
+ }
 }
