@@ -1,0 +1,11 @@
+data/
+node_modules/
+.env*
+*.sqlite*
+*.zip
+
+*.db*
+*.log
+accounts*.json
+*.pem
+*.key
