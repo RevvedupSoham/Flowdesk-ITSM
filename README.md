@@ -41,6 +41,17 @@ flowchart TD
     API -->|Refresh notification| UI
 ```
 
+## Deploy a demo
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/RevvedupSoham/Flowdesk-ITSM)
+
+The [Blueprint](render.yaml) creates one free Docker web service in Singapore. Deploy updates manually from Render.
+
+1. Use an initialized Supabase project. Enter SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and SUPABASE_SECRET_KEY directly in Render. Never commit the secret.
+2. Enter your sign-in email for FLOWDESK_EMAILS. Separate additional addresses with commas. Every admitted user has full queue access. Removing this setting opens the queue to all confirmed accounts.
+3. Once the service is live, add its exact HTTPS origin with a trailing slash to Supabase Authentication → URL Configuration → Redirect URLs. Keep the local URL for development.
+4. Check that `/health` returns `{"ok":true}`, then sign in and verify the ticket list loads. The health endpoint only checks the web process.
+
 ## Development
 
 `npm test` builds the interface and runs lifecycle tests, mocked Supabase SDK tests and an HTTP access check. Run `npm run build` after editing the interface. The production Dockerfile builds from the lockfile.
