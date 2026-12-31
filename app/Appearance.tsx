@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 
 const root = document.documentElement;
@@ -14,12 +14,19 @@ function readTheme() {
 }
 root.dataset.theme = readTheme();
 
+function subscribeTheme(notify: () => void) {
+  window.addEventListener("flowdesk-theme", notify);
+  return () => window.removeEventListener("flowdesk-theme", notify);
+}
 export function ThemeSwitch() {
-  const [dark, setDark] = useState(root.dataset.theme === "dark");
+  const dark = useSyncExternalStore(
+    subscribeTheme,
+    () => root.dataset.theme === "dark",
+  );
   function toggle() {
     const next = dark ? "light" : "dark";
     root.dataset.theme = next;
-    setDark(!dark);
+    window.dispatchEvent(new Event("flowdesk-theme"));
     try {
       localStorage.setItem(key, next);
     } catch {}

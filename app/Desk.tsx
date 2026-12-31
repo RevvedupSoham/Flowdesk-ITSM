@@ -3,6 +3,7 @@ import { ThemeSwitch, QueueSkeleton, Counter } from "./Appearance";
 import { useState, useEffect, useRef } from "react";
 import {
   LoaderCircle,
+  KeyRound,
   LogOut,
   Star,
   History,
@@ -152,11 +153,122 @@ function elapsed(ms: number) {
       : Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
 }
 const empty = { status: "", priority: "", type: "", agent: "", metric: "" };
+function AccountMenu({
+  email,
+  profile,
+  password,
+  logout,
+}: {
+  email: string;
+  profile: () => void;
+  password: () => void;
+  logout: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    function outside(e: Event) {
+      if (!wrapper.current?.contains(e.target as Node)) setExpanded(false);
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [expanded]);
+  function close() {
+    setExpanded(false);
+    trigger.current?.focus({ preventScroll: true });
+  }
+  return (
+    <div
+      ref={wrapper}
+      className="account"
+      onKeyDown={(e) => {
+        if (expanded && e.key === "Escape") {
+          e.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <button
+        className="accountTrigger"
+        ref={trigger}
+        aria-label="Account menu"
+        aria-expanded={expanded}
+        aria-controls={expanded ? "account-actions" : undefined}
+        title="Account menu"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {avatar(email)}
+        <ChevronDown size={15} />
+      </button>
+      {expanded && (
+        <div
+          id="account-actions"
+          className="accountActions"
+          role="group"
+          aria-label="Account actions"
+        >
+          <div className="signedIn">
+            {avatar(email)}
+            <div>
+              <small>Signed in as</small>
+              <strong>
+                {email.slice(0, email.lastIndexOf("@") + 1)}
+                <wbr />
+                {email.slice(email.lastIndexOf("@") + 1)}
+              </strong>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              close();
+              profile();
+            }}
+          >
+            <UserRound />
+            My profile
+          </button>
+          <button
+            onClick={() => {
+              close();
+              password();
+            }}
+          >
+            <KeyRound />
+            Change password
+          </button>
+          <div className="appearanceRow">
+            Dark mode
+            <ThemeSwitch />
+          </div>
+          <div className="signOutRow">
+            <button
+              onClick={() => {
+                close();
+                logout();
+              }}
+            >
+              <LogOut />
+              Log out
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 export default function Desk({
+  accountEmail,
   client,
   logoutUser,
   changePassword,
 }: {
+  accountEmail: string;
   client: import("@supabase/supabase-js").SupabaseClient;
   logoutUser: () => void;
   changePassword: () => void;
@@ -211,7 +323,7 @@ export default function Desk({
       if (!query.matches) M(false);
     };
     query.addEventListener("change", close);
-    document.querySelector<HTMLButtonElement>("nav .chosen")?.focus();
+    document.querySelector<HTMLButtonElement>("aside .chosen")?.focus();
     return () => query.removeEventListener("change", close);
   }, [menu]);
   const opener = useRef<HTMLElement | null>(null);
@@ -515,7 +627,11 @@ export default function Desk({
   );
   const byTab = (a: T, i: number) =>
     i === 0 ||
-    (i === 1 ? a.agent === name : i === 2 ? !a.agent : a.status === "Resolved");
+    (i === 1
+      ? a.agent === name
+      : i === 2
+        ? !a.agent && !terminal(a.status) && a.status !== "Resolved"
+        : a.status === "Resolved");
   const rows = filtered.filter((a) => byTab(a, tab));
   const value = (a: T) =>
     sort === "priority" ? priorities.indexOf(a.priority) : a[sort];
@@ -648,42 +764,45 @@ export default function Desk({
           </b>
           Flowdesk
         </div>
-        <nav>
-          {nav.map((s, i) => {
-            let Icon = icons[i];
-            return (
-              <div key={s}>
-                {[0, 2, 6].includes(i) && (
-                  <h5>
-                    {i === 0
-                      ? "Workspace"
-                      : i === 2
-                        ? "Service desk"
-                        : "Resources"}
-                  </h5>
-                )}
-                <button
-                  aria-current={view === i ? "page" : undefined}
-                  className={view === i ? "chosen" : ""}
-                  onClick={() => go(i)}
-                >
-                  <Icon />
-                  {s}
-                  {i === 0 && email && <small>{all.length}</small>}
-                </button>
-              </div>
-            );
-          })}
-        </nav>
-        <footer>
-          {avatar(name)}
-          <div>
-            <span className="identity" title={name}>
-              {name}
-            </span>
-            {logout}
+        <nav aria-label="Workspace">
+          <div className="navItems">
+            {nav.slice(0, -1).map((s, i) => {
+              let Icon = icons[i];
+              return (
+                <div key={s}>
+                  {[0, 2, 6].includes(i) && (
+                    <h5>
+                      {i === 0
+                        ? "Workspace"
+                        : i === 2
+                          ? "Service desk"
+                          : "Resources"}
+                    </h5>
+                  )}
+                  <button
+                    aria-current={view === i ? "page" : undefined}
+                    className={view === i ? "chosen" : ""}
+                    onClick={() => go(i)}
+                  >
+                    <Icon />
+                    {s}
+                    {i === 0 && email && <small>{all.length}</small>}
+                  </button>
+                </div>
+              );
+            })}
           </div>
-        </footer>
+          <div className="settingsDock">
+            <button
+              aria-current={view === 9 ? "page" : undefined}
+              className={view === 9 ? "chosen" : ""}
+              onClick={() => go(9)}
+            >
+              <Settings />
+              {nav[9]}
+            </button>
+          </div>
+        </nav>
       </aside>
       <main onFocusCapture={rememberFocus} inert={!!panel || menu}>
         <header>
@@ -740,13 +859,12 @@ export default function Desk({
             <Bell />
             {all.some((a) => late(a) || soon(a)) && <i />}
           </button>
-          <button
-            aria-label="My profile"
-            title="My profile"
-            onClick={() => P("profile")}
-          >
-            {avatar(name)}
-          </button>
+          <AccountMenu
+            email={email || accountEmail}
+            profile={() => P("profile")}
+            password={changePassword}
+            logout={logoutUser}
+          />
         </header>
         <section key={view}>
           <div className="heading">
@@ -1240,7 +1358,7 @@ export default function Desk({
             )}
             {panel === "profile" && (
               <>
-                <h2>{email}</h2>
+                <h2>{email || accountEmail}</h2>
                 <p>Shared workspace · Full ticket and settings access</p>
                 <button className="primary" onClick={changePassword}>
                   Change password

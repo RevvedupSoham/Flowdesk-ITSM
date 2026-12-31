@@ -122,6 +122,7 @@ function App({ client }: { client: SupabaseClient }) {
     return (
       <Desk
         key={session.user.id}
+        accountEmail={session.user.email || ""}
         client={client}
         logoutUser={logout}
         changePassword={() => switchTo("reset")}
