@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef } from "react";
 import {
+  LoaderCircle,
   LogOut,
   Star,
   History,
@@ -48,6 +49,14 @@ import {
   defaults,
 } from "./shared";
 type T = Record<string, any>;
+const columns = [
+  ["id", "Ticket ID"],
+  ["title", "Subject"],
+  ["priority", "Priority"],
+  ["status", "Status"],
+  ["agent", "Assignee"],
+  ["due", "SLA remaining"],
+] as const;
 const nav = [
   "All tickets",
   "My tickets",
@@ -194,6 +203,39 @@ export default function Desk({
     [menu, M] = useState(false),
     [cfg, C] = useState<T>({}),
     [toast, H] = useState("");
+  useEffect(() => {
+    if (!menu) return;
+    const query = matchMedia("(max-width:1000px)");
+    const close = () => {
+      if (!query.matches) M(false);
+    };
+    query.addEventListener("change", close);
+    document.querySelector<HTMLButtonElement>("nav .chosen")?.focus();
+    return () => query.removeEventListener("change", close);
+  }, [menu]);
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!panel && !menu) {
+      opener.current?.focus({ preventScroll: true });
+      opener.current = null;
+    }
+  }, [panel, menu]);
+  function rememberFocus(event: React.FocusEvent<HTMLElement>) {
+    if (!panel && !menu) opener.current = event.target;
+  }
+  const [refreshing, setRefreshing] = useState(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      await load();
+    } finally {
+      setRefreshing(false);
+    }
+  }
   async function load(silent = false) {
     const id = ++seq.current;
     try {
@@ -415,7 +457,8 @@ export default function Desk({
                   ? "Ticket placed on hold"
                   : "Ticket updated",
       );
-      setTimeout(() => H(""), 3500);
+      clearTimeout(toastTimer.current);
+      toastTimer.current = setTimeout(() => H(""), 3500);
     } catch (e: any) {
       E(e.message || "Save failed");
     } finally {
@@ -596,7 +639,7 @@ export default function Desk({
   return (
     <div className={menu ? "expanded" : ""}>
       {menu && <div className="shade mobile" onClick={() => M(false)} />}
-      <aside>
+      <aside onFocusCapture={rememberFocus} inert={!!panel}>
         <div className="brand">
           <b>
             <Layers size={23} />
@@ -618,6 +661,7 @@ export default function Desk({
                   </h5>
                 )}
                 <button
+                  aria-current={view === i ? "page" : undefined}
                   className={view === i ? "chosen" : ""}
                   onClick={() => go(i)}
                 >
@@ -632,14 +676,20 @@ export default function Desk({
         <footer>
           {avatar(name)}
           <div>
-            {name}
+            <span className="identity" title={name}>
+              {name}
+            </span>
             {logout}
           </div>
         </footer>
       </aside>
-      <main>
+      <main onFocusCapture={rememberFocus} inert={!!panel || menu}>
         <header>
-          <button className="mobile" onClick={() => M(true)}>
+          <button
+            className="mobile"
+            aria-label="Open navigation"
+            onClick={() => M(true)}
+          >
             <Menu />
           </button>
           <div className="crumb">
@@ -660,6 +710,7 @@ export default function Desk({
             <Search />
             <input
               id="search"
+              aria-label="Search tickets"
               placeholder="Search tickets..."
               value={q}
               onChange={(e) => {
@@ -670,8 +721,13 @@ export default function Desk({
             />
             <kbd>Ctrl K</kbd>
           </div>
-          <button title="Refresh tickets" onClick={() => load()}>
-            <RefreshCw />
+          <button
+            title="Refresh tickets"
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            <RefreshCw className={refreshing ? "spin" : ""} />
           </button>
           <button
             title="SLA alerts"
@@ -689,7 +745,7 @@ export default function Desk({
             {avatar(name)}
           </button>
         </header>
-        <section>
+        <section key={view}>
           <div className="heading">
             <h1>{nav[view]}</h1>
             <button
@@ -705,10 +761,13 @@ export default function Desk({
           {view <= 7 && (
             <div className="metrics">
               {metrics.map((m, i) => {
+                const total = base.filter(tests[i]).length;
                 let Icon = [Ticket, Clock3, AlertTriangle, CircleCheck][i];
                 return (
                   <button
                     key={m}
+                    aria-pressed={f.metric === m}
+                    title={total + " of " + base.length + " tickets · " + m}
                     className={
                       "metric c" + i + (f.metric === m ? " selected" : "")
                     }
@@ -724,7 +783,17 @@ export default function Desk({
                     </span>
                     <div>
                       {m}
-                      <b>{base.filter(tests[i]).length}</b>
+                      <b key={total}>{email ? total : "–"}</b>
+                      <span className="gauge" aria-hidden="true">
+                        <span
+                          style={{
+                            transform:
+                              "scaleX(" +
+                              (base.length ? total / base.length : 0) +
+                              ")",
+                          }}
+                        />
+                      </span>
                     </div>
                   </button>
                 );
@@ -738,13 +807,21 @@ export default function Desk({
                   {tabs.map((s, i) => (
                     <button
                       key={i}
+                      aria-pressed={tab === i}
                       className={tab === i ? "active" : ""}
                       onClick={() => {
                         B(i);
                         G(0);
                       }}
                     >
-                      {s}
+                      {i === 1 ? (
+                        <>
+                          <span className="longTab">Assigned to me</span>
+                          <span className="shortTab">Mine</span>
+                        </>
+                      ) : (
+                        s
+                      )}
                       <small>
                         {filtered.filter((a) => byTab(a, i)).length}
                       </small>
@@ -752,6 +829,29 @@ export default function Desk({
                   ))}
                 </div>
                 <div className="tools">
+                  <select
+                    className="compactSort"
+                    aria-label="Sort tickets"
+                    value={sort ? sort + (reverse ? "-desc" : "-asc") : ""}
+                    onChange={(e) => {
+                      const [key, direction] = e.target.value.split("-");
+                      S(key);
+                      R(direction === "desc");
+                      G(0);
+                    }}
+                  >
+                    <option value="">Sort by</option>
+                    {columns.flatMap(([key, label]) =>
+                      ["asc", "desc"].map((direction) => (
+                        <option
+                          key={key + direction}
+                          value={key + "-" + direction}
+                        >
+                          {label} {direction === "asc" ? "↑" : "↓"}
+                        </option>
+                      )),
+                    )}
+                  </select>
                   <button onClick={() => P("filters")}>
                     <SlidersHorizontal />
                     Filters{count ? " (" + count + ")" : ""}
@@ -783,24 +883,18 @@ export default function Desk({
                 <table>
                   <thead>
                     <tr>
-                      {[
-                        "Ticket ID",
-                        "Subject",
-                        "Priority",
-                        "Status",
-                        "Assignee",
-                        "SLA remaining",
-                      ].map((s, i) => {
-                        let k = [
-                          "id",
-                          "title",
-                          "priority",
-                          "status",
-                          "agent",
-                          "due",
-                        ][i];
+                      {columns.map(([k, s]) => {
                         return (
-                          <th key={s}>
+                          <th
+                            key={s}
+                            aria-sort={
+                              sort === k
+                                ? reverse
+                                  ? "descending"
+                                  : "ascending"
+                                : undefined
+                            }
+                          >
                             <button
                               onClick={() => {
                                 S(k);
@@ -824,7 +918,7 @@ export default function Desk({
                       })}
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody key={tab + "-" + start}>
                     {rows.slice(start, start + 10).map((a) => {
                       let p = priorities.indexOf(a.priority);
                       return (
@@ -896,7 +990,9 @@ export default function Desk({
                               {a.agent ? (
                                 <>
                                   {avatar(a.agent, agents.indexOf(a.agent) + 1)}
-                                  {a.agent}
+                                  <span className="agentName" title={a.agent}>
+                                    {a.agent}
+                                  </span>
                                 </>
                               ) : (
                                 <small>Unassigned</small>
@@ -927,18 +1023,49 @@ export default function Desk({
                 </table>
               </div>
               {!rows.length && (
-                <center>
-                  {email ? "No matching tickets" : "Loading tickets…"}
-                </center>
+                <div className="emptyQueue" role="status">
+                  {!email && !err ? (
+                    <LoaderCircle className="spin" />
+                  ) : (
+                    <Inbox />
+                  )}
+                  <strong>
+                    {!email
+                      ? err
+                        ? "Queue unavailable"
+                        : "Loading tickets…"
+                      : q || count || tab
+                        ? "No matching tickets"
+                        : "No tickets in this view"}
+                  </strong>
+                  {email && (q || count || tab) ? (
+                    <button
+                      className="link"
+                      onClick={() => {
+                        Q("");
+                        F(empty);
+                        B(0);
+                        G(0);
+                      }}
+                    >
+                      Reset view
+                    </button>
+                  ) : null}
+                </div>
               )}
               <div className="pages">
                 {rows.length ? start + 1 : 0}–
                 {Math.min(start + 10, rows.length)} of {rows.length} tickets{" "}
-                <button disabled={!start} onClick={() => G(start / 10 - 1)}>
+                <button
+                  aria-label="Previous page"
+                  disabled={!start}
+                  onClick={() => G(start / 10 - 1)}
+                >
                   <ChevronLeft />
                 </button>
                 {1 + start / 10}
                 <button
+                  aria-label="Next page"
                   disabled={start + 10 >= rows.length}
                   onClick={() => G(start / 10 + 1)}
                 >
@@ -1044,16 +1171,20 @@ export default function Desk({
       </main>
       {panel && (
         <div
+          key={panel}
           className="shade"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) P("");
           }}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="panel-title"
             className={"drawer " + (panel === "ticket" && t.id ? "record" : "")}
           >
             <div className="heading">
-              <h2>
+              <h2 id="panel-title">
                 {panel === "ticket"
                   ? t.id
                     ? code(t)
@@ -1083,6 +1214,7 @@ export default function Desk({
               )}
               <button
                 aria-label="Close panel"
+                autoFocus
                 onClick={() => {
                   P("");
                   E("");
@@ -1287,7 +1419,7 @@ export default function Desk({
                         </div>
                       )}
                       {action && (
-                        <div className="process">
+                        <div className="process" key={t.status}>
                           <h3>{actionTitle}</h3>
                           {t.status === "Resolved" && (
                             <>
@@ -1568,7 +1700,12 @@ export default function Desk({
                             <button type="button" onClick={() => P("")}>
                               Cancel
                             </button>
-                            <button className="primary" disabled={busy}>
+                            <button
+                              className="primary"
+                              disabled={busy}
+                              aria-busy={busy}
+                            >
+                              {busy && <LoaderCircle className="spin" />}
                               {busy
                                 ? "Saving…"
                                 : t.id
@@ -1644,7 +1781,12 @@ export default function Desk({
           </div>
         </div>
       )}
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          <CircleCheck />
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

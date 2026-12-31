@@ -5,7 +5,8 @@ import {
   type SupabaseClient,
   type Session,
 } from "@supabase/supabase-js";
-import { Layers } from "lucide-react";
+import ServiceArt from "./ServiceArt";
+import { Layers, ArrowRight, LoaderCircle } from "lucide-react";
 import Desk from "./Desk";
 
 const root = createRoot(document.getElementById("root")!);
@@ -109,7 +110,13 @@ function App({ client }: { client: SupabaseClient }) {
       setConfirm("");
     }
   }
-  if (!ready) return <div className="auth">Checking session…</div>;
+  if (!ready)
+    return (
+      <div className="auth" role="status">
+        <LoaderCircle className="spin" />
+        Checking session…
+      </div>
+    );
   if (session && mode !== "reset")
     return (
       <Desk
@@ -123,13 +130,23 @@ function App({ client }: { client: SupabaseClient }) {
   return (
     <div className="auth">
       <article>
-        <div className="brand">
-          <b>
-            <Layers />
-          </b>
-          Flowdesk
+        <div className="authVisual">
+          <div className="brand">
+            <b>
+              <Layers />
+            </b>
+            Flowdesk
+          </div>
+          <ServiceArt />
+          <div className="authCaption">
+            <strong>Service operations</strong>
+            <span>
+              Track requests, monitor SLAs and resolve tickets in one shared
+              workspace.
+            </span>
+          </div>
         </div>
-        <div className="authBody">
+        <div className="authBody" key={mode}>
           <h1>{titles[mode]}</h1>
           <p>
             {expired
@@ -138,7 +155,9 @@ function App({ client }: { client: SupabaseClient }) {
                 ? "We’ll email you a link to choose a new password."
                 : mode === "reset"
                   ? session?.user.email
-                  : "Service Operations workspace"}
+                  : mode === "signup"
+                    ? "Join your team’s service desk."
+                    : "Use your email to access your workspace."}
           </p>
           {!expired && (
             <form onSubmit={submit}>
@@ -188,7 +207,7 @@ function App({ client }: { client: SupabaseClient }) {
                   in the shared queue.
                 </p>
               )}
-              <button className="primary" disabled={busy}>
+              <button className="primary" aria-busy={busy} disabled={busy}>
                 {busy
                   ? "Please wait…"
                   : mode === "forgot"
@@ -196,6 +215,7 @@ function App({ client }: { client: SupabaseClient }) {
                     : mode === "reset"
                       ? "Save password"
                       : titles[mode]}
+                {busy ? <LoaderCircle className="spin" /> : <ArrowRight />}
               </button>
             </form>
           )}
