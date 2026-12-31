@@ -1,4 +1,5 @@
 "use client";
+import { ThemeSwitch, QueueSkeleton, Counter } from "./Appearance";
 import { useState, useEffect, useRef } from "react";
 import {
   LoaderCircle,
@@ -625,6 +626,7 @@ export default function Desk({
       ...all.map((a) => a.agent).filter(Boolean),
     ]),
   );
+  const loading = !email && !err;
   const count = Object.values(f).filter(Boolean).length;
   function card(a: T) {
     return (
@@ -667,7 +669,7 @@ export default function Desk({
                 >
                   <Icon />
                   {s}
-                  {i === 0 && <small>{all.length}</small>}
+                  {i === 0 && email && <small>{all.length}</small>}
                 </button>
               </div>
             );
@@ -721,6 +723,7 @@ export default function Desk({
             />
             <kbd>Ctrl K</kbd>
           </div>
+          <ThemeSwitch />
           <button
             title="Refresh tickets"
             aria-busy={refreshing}
@@ -758,7 +761,8 @@ export default function Desk({
             </button>
           </div>
           {!panel && err && <p className="error">{err}</p>}
-          {view <= 7 && (
+          {loading && view <= 7 && <QueueSkeleton />}
+          {!loading && view <= 7 && (
             <div className="metrics">
               {metrics.map((m, i) => {
                 const total = base.filter(tests[i]).length;
@@ -767,6 +771,7 @@ export default function Desk({
                   <button
                     key={m}
                     aria-pressed={f.metric === m}
+                    aria-label={email ? m + ": " + total : m}
                     title={total + " of " + base.length + " tickets · " + m}
                     className={
                       "metric c" + i + (f.metric === m ? " selected" : "")
@@ -783,7 +788,7 @@ export default function Desk({
                     </span>
                     <div>
                       {m}
-                      <b key={total}>{email ? total : "–"}</b>
+                      {email ? <Counter total={total} /> : <b>–</b>}
                       <span className="gauge" aria-hidden="true">
                         <span
                           style={{
@@ -800,7 +805,7 @@ export default function Desk({
               })}
             </div>
           )}
-          {view < 7 && (
+          {!loading && view < 7 && (
             <article>
               <div className="toolbar">
                 <div className="tabs">
@@ -941,7 +946,9 @@ export default function Desk({
                                     style={{
                                       height: 5 + 3 * j,
                                       background:
-                                        j < 4 - p ? "currentColor" : "#e2e6ed",
+                                        j < 4 - p
+                                          ? "currentColor"
+                                          : "var(--line)",
                                     }}
                                   />
                                 ))}
@@ -1024,16 +1031,10 @@ export default function Desk({
               </div>
               {!rows.length && (
                 <div className="emptyQueue" role="status">
-                  {!email && !err ? (
-                    <LoaderCircle className="spin" />
-                  ) : (
-                    <Inbox />
-                  )}
+                  <Inbox />
                   <strong>
                     {!email
-                      ? err
-                        ? "Queue unavailable"
-                        : "Loading tickets…"
+                      ? "Queue unavailable"
                       : q || count || tab
                         ? "No matching tickets"
                         : "No tickets in this view"}
@@ -1074,7 +1075,7 @@ export default function Desk({
               </div>
             </article>
           )}
-          {view === 7 && (
+          {!loading && view === 7 && (
             <div className="grid">
               {["priority", "type", "status", "agent"].map((k) => (
                 <article className="box" key={k}>
@@ -1200,6 +1201,7 @@ export default function Desk({
               {panel === "ticket" && t.id && (
                 <button
                   className="star"
+                  aria-pressed={favorites.includes(t.id)}
                   aria-label={
                     favorites.includes(t.id)
                       ? "Remove favorite"

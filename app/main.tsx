@@ -1,3 +1,4 @@
+import { ThemeSwitch } from "./Appearance";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect } from "react";
 import {
@@ -147,7 +148,10 @@ function App({ client }: { client: SupabaseClient }) {
           </div>
         </div>
         <div className="authBody" key={mode}>
-          <h1>{titles[mode]}</h1>
+          <div className="heading">
+            <h1>{titles[mode]}</h1>
+            <ThemeSwitch />
+          </div>
           <p>
             {expired
               ? "Your recovery link has expired."
